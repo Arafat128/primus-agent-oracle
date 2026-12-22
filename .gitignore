@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Build outputs
+dist/
+build/
+out/
+.next/
+cache/
+coverage/
+*.tsbuildinfo
+
+# Local runtime data
+server/data/
+*.sqlite
+*.sqlite-*
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+
+# Foundry broadcast artifacts
+contracts/broadcast/

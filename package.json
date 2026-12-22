@@ -1,0 +1,18 @@
+{
+  "name": "primus-agent-oracle",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Proof-Carrying AI Agent Oracle powered by Primus zkTLS, BSC Testnet, and MCP",
+  "license": "MIT",
+  "workspaces": [
+    "server",
+    "mcp",
+    "web"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=server && npm run build --workspace=mcp && npm run build --workspace=web",
+    "test:server": "npm test --workspace=server",
+    "dev:server": "npm run dev --workspace=server",
+    "dev:web": "npm run dev --workspace=web"
+  }
+}
