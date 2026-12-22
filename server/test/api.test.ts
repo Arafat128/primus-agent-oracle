@@ -41,7 +41,7 @@ describe("API endpoints (mocked Primus & chain)", () => {
 
   const mockChain: ChainService = {
     chainId: 97,
-    registryAddress: "0x4CaEE2cEFe0653a9d0bB49576a4Ae56C5F79D0a6",
+    registryAddress: "0x2891826a855f0eD29Cc9106AC4AB6d0FdAf3D7ba",
     verifierAddress: "0x094CF04C4e59f30773FFeC1bb467f92B8D5904Ad",
     explorerBaseUrl: "https://testnet.bscscan.com",
     relayerEnabled: true,
@@ -50,7 +50,7 @@ describe("API endpoints (mocked Primus & chain)", () => {
     },
     encodeAnchorCalldata() {
       return {
-        to: "0x4CaEE2cEFe0653a9d0bB49576a4Ae56C5F79D0a6",
+        to: "0x2891826a855f0eD29Cc9106AC4AB6d0FdAf3D7ba",
         chainId: 97,
         data: "0xdeadbeef",
       };
@@ -122,7 +122,7 @@ describe("API endpoints (mocked Primus & chain)", () => {
       .send({ mode: "calldata" })
       .expect(200);
     expect(calldataRes.body.mode).toBe("calldata");
-    expect(calldataRes.body.transaction.to).toBe("0x4CaEE2cEFe0653a9d0bB49576a4Ae56C5F79D0a6");
+    expect(calldataRes.body.transaction.to).toBe("0x2891826a855f0eD29Cc9106AC4AB6d0FdAf3D7ba");
 
     const relayRes = await request(app)
       .post(`/api/anchor/${receipt.id}`)

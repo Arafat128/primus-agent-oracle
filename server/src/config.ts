@@ -51,7 +51,7 @@ export function loadConfig(): ServerConfig {
     primusVerifierAddress: (process.env.PRIMUS_VERIFIER_ADDRESS?.trim() ||
       "0x094CF04C4e59f30773FFeC1bb467f92B8D5904Ad") as `0x${string}`,
     registryAddress: (process.env.REGISTRY_ADDRESS?.trim() ||
-      "0x4CaEE2cEFe0653a9d0bB49576a4Ae56C5F79D0a6") as `0x${string}`,
+      "0x2891826a855f0eD29Cc9106AC4AB6d0FdAf3D7ba") as `0x${string}`,
     primusAppId: process.env.PRIMUS_APP_ID?.trim() || "",
     primusAppSecret: process.env.PRIMUS_APP_SECRET?.trim() || "",
     relayerPrivateKey,

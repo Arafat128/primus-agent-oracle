@@ -30,8 +30,8 @@ export function McpSection() {
     {
       mcpServers: {
         "primus-agent-oracle": {
-          command: "npx",
-          args: ["-y", "primus-agent-oracle-mcp"],
+          command: "node",
+          args: ["mcp/dist/index.js"],
           env: {
             ORACLE_API_URL: API_BASE,
           },

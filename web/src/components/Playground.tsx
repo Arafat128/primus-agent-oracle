@@ -146,7 +146,15 @@ export function Playground({
           params: [{ chainId: chainHex }],
         });
       } catch {
-        // User may already be on chain 97 or will confirm manually
+        // Switch can fail if the chain is missing or the prompt was rejected; verify below.
+      }
+
+      // Never broadcast the anchor transaction unless the wallet is on the expected chain.
+      const activeChain = (await window.ethereum.request({ method: "eth_chainId" })) as string;
+      if (typeof activeChain !== "string" || parseInt(activeChain, 16) !== res.transaction.chainId) {
+        throw new Error(
+          `Wallet is not on the required network (chain ${res.transaction.chainId}, BSC Testnet). Switch network and try again.`
+        );
       }
 
       const txHash = (await window.ethereum.request({
@@ -160,6 +168,27 @@ export function Playground({
         ],
       })) as string;
 
+      // eth_sendTransaction only means "broadcast"; wait for the receipt and require success.
+      let txReceipt: { status?: string; blockNumber?: string } | null = null;
+      const deadline = Date.now() + 180_000;
+      while (Date.now() < deadline) {
+        txReceipt = (await window.ethereum.request({
+          method: "eth_getTransactionReceipt",
+          params: [txHash],
+        })) as { status?: string; blockNumber?: string } | null;
+        if (txReceipt) break;
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+      if (!txReceipt) {
+        throw new Error(
+          `Anchor transaction ${txHash} was submitted but not confirmed yet. Check it on BscScan before retrying.`
+        );
+      }
+      if (txReceipt.status !== "0x1") {
+        throw new Error(`Anchor transaction ${txHash} reverted on-chain. The proof was not anchored.`);
+      }
+      const blockNumber = txReceipt.blockNumber ? parseInt(txReceipt.blockNumber, 16) : undefined;
+
       const updated: ProofReceipt = {
         ...receipt,
         onchain: {
@@ -168,6 +197,7 @@ export function Playground({
           submitter: accounts[0],
           anchoredAt: Math.floor(Date.now() / 1000),
           explorerUrl: `https://testnet.bscscan.com/tx/${txHash}`,
+          ...(blockNumber !== undefined && Number.isFinite(blockNumber) ? { blockNumber } : {}),
         },
       };
       setReceipt(updated);

@@ -63,47 +63,90 @@ export function isPrivateOrReservedIpv4(ip: string): boolean {
   return ranges.some(([base, prefix]) => inCidr4(ipInt, base, prefix));
 }
 
-export function isPrivateOrReservedIpv6(rawIp: string): boolean {
+function parseIpv6Groups(rawIp: string): number[] | null {
   const ip = rawIp.toLowerCase().split("%")[0];
-  if (ip === "::" || ip === "::1") return true;
+  if (!ip) return null;
+  const doubleColonParts = ip.split("::");
+  if (doubleColonParts.length > 2) return null;
 
-  // Handle IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
-  if (ip.startsWith("::ffff:")) {
-    const tail = ip.slice(7);
-    if (net.isIP(tail) === 4) {
-      return isPrivateOrReservedIpv4(tail);
-    }
-    const hexParts = tail.split(":");
-    if (hexParts.length === 2) {
-      const hi = parseInt(hexParts[0], 16);
-      const lo = parseInt(hexParts[1], 16);
-      if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
-        const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-        return isPrivateOrReservedIpv4(ipv4);
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const tokens = side.split(":");
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.includes(".")) {
+        if (i !== tokens.length - 1 || net.isIP(tok) !== 4) return null;
+        const p = tok.split(".").map(Number);
+        out.push((p[0] << 8) | p[1], (p[2] << 8) | p[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+        out.push(parseInt(tok, 16));
       }
     }
+    return out;
+  };
+
+  const left = parseSide(doubleColonParts[0]);
+  const right = doubleColonParts.length === 2 ? parseSide(doubleColonParts[1]) : [];
+  if (!left || !right) return null;
+
+  if (doubleColonParts.length === 1) {
+    return left.length === 8 ? left : null;
+  }
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...Array<number>(missing).fill(0), ...right];
+}
+
+function groupsToIpv4(hi: number, lo: number): string {
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+}
+
+export function isPrivateOrReservedIpv6(rawIp: string): boolean {
+  const g = parseIpv6Groups(rawIp);
+  if (!g) return true;
+
+  const isZero = (start: number, end: number) => {
+    for (let i = start; i < end; i++) if (g[i] !== 0) return false;
     return true;
+  };
+
+  // ::/128 (Unspecified), ::1/128 (Loopback), ::/96 (IPv4-compatible, deprecated)
+  if (isZero(0, 6)) return true;
+
+  // ::ffff:0:0/96 (IPv4-mapped IPv6)
+  if (isZero(0, 5) && g[5] === 0xffff) {
+    return isPrivateOrReservedIpv4(groupsToIpv4(g[6], g[7]));
   }
 
-  // First 16-bit group check
-  const firstGroupHex = ip.split(":")[0] || "0";
-  const firstGroup = parseInt(firstGroupHex, 16);
-  if (Number.isNaN(firstGroup)) return true;
+  // ::ffff:0:0:0/96 (IPv4-translated)
+  if (isZero(0, 4) && g[4] === 0xffff && g[5] === 0) return true;
 
-  // fc00::/7 (ULA: fc00..fdff)
-  if ((firstGroup & 0xfe00) === 0xfc00) return true;
-  // fe80::/10 (Link-local: fe80..febf)
-  if ((firstGroup & 0xffc0) === 0xfe80) return true;
-  // fec0::/10 (Deprecated site-local)
-  if ((firstGroup & 0xffc0) === 0xfec0) return true;
-  // ff00::/8 (Multicast)
-  if ((firstGroup & 0xff00) === 0xff00) return true;
-  // 2001:db8::/32 (Documentation)
-  if (ip.startsWith("2001:db8:") || ip.startsWith("2001:0db8:")) return true;
-  // 64:ff9b::/96 (NAT64 well-known prefix)
-  if (ip.startsWith("64:ff9b:") || ip.startsWith("0064:ff9b:")) return true;
+  // 64:ff9b::/96 & 64:ff9b:1::/48 (NAT64)
+  if (g[0] === 0x0064 && g[1] === 0xff9b && (isZero(2, 6) || g[2] === 0x0001)) return true;
+
   // 100::/64 (Discard-Only)
-  if (ip.startsWith("100:") || ip.startsWith("0100:")) return true;
+  if (g[0] === 0x0100 && isZero(1, 4)) return true;
+
+  // 2001::/32 (Teredo), 2001:2::/48 (Benchmarking), 2001:10::/28 & 2001:20::/28 (ORCHID), 2001:db8::/32 (Docs)
+  if (g[0] === 0x2001) {
+    if (g[1] === 0x0000) return true;
+    if (g[1] === 0x0002 && g[2] === 0x0000) return true;
+    if ((g[1] & 0xfff0) === 0x0010 || (g[1] & 0xfff0) === 0x0020) return true;
+    if (g[1] === 0x0db8) return true;
+  }
+
+  // 2002::/16 (6to4) - check embedded IPv4 address
+  if (g[0] === 0x2002) {
+    return isPrivateOrReservedIpv4(groupsToIpv4(g[1], g[2]));
+  }
+
+  // fc00::/7 (ULA), fe80::/10 (Link-local), fec0::/10 (Site-local), ff00::/8 (Multicast)
+  if ((g[0] & 0xfe00) === 0xfc00) return true;
+  if ((g[0] & 0xffc0) === 0xfe80) return true;
+  if ((g[0] & 0xffc0) === 0xfec0) return true;
+  if ((g[0] & 0xff00) === 0xff00) return true;
 
   return false;
 }
@@ -150,7 +193,8 @@ export async function validatePublicHttpsUrl(
   }
 
   const rawHost = parsed.hostname.toLowerCase();
-  const hostname = rawHost.startsWith("[") && rawHost.endsWith("]") ? rawHost.slice(1, -1) : rawHost;
+  const unwrapped = rawHost.startsWith("[") && rawHost.endsWith("]") ? rawHost.slice(1, -1) : rawHost;
+  const hostname = unwrapped.replace(/\.+$/, "");
 
   if (!hostname || hostname.length > 253) {
     throw new SecurityValidationError("Invalid hostname");
@@ -209,10 +253,13 @@ export class SlidingWindowRateLimiter {
   private readonly hits = new Map<string, number[]>();
   private readonly maxRequests: number;
   private readonly windowMs: number;
+  private readonly maxKeys: number;
+  private lastPruneAt = 0;
 
-  constructor(maxRequests: number, windowMs: number) {
+  constructor(maxRequests: number, windowMs: number, maxKeys = 5000) {
     this.maxRequests = maxRequests;
     this.windowMs = windowMs;
+    this.maxKeys = Math.max(1, maxKeys);
   }
 
   check(key: string, now = Date.now()): { allowed: boolean; remaining: number; retryAfterSec: number } {
@@ -229,12 +276,21 @@ export class SlidingWindowRateLimiter {
     recent.push(now);
     this.hits.set(key, recent);
 
-    // Opportunistic pruning
-    if (this.hits.size > 5000) {
-      for (const [k, arr] of this.hits.entries()) {
-        const filtered = arr.filter((ts) => ts > cutoff);
-        if (filtered.length === 0) this.hits.delete(k);
-        else this.hits.set(k, filtered);
+    // Bounded pruning + LRU-like eviction to prevent unbounded memory and O(N^2) scans
+    if (this.hits.size > this.maxKeys) {
+      const pruneInterval = Math.min(this.windowMs, 30_000);
+      if (now - this.lastPruneAt >= pruneInterval) {
+        this.lastPruneAt = now;
+        for (const [k, arr] of this.hits.entries()) {
+          const filtered = arr.filter((ts) => ts > cutoff);
+          if (filtered.length === 0) this.hits.delete(k);
+          else this.hits.set(k, filtered);
+        }
+      }
+      while (this.hits.size > this.maxKeys) {
+        const oldestKey = this.hits.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.hits.delete(oldestKey);
       }
     }
 

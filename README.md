@@ -8,7 +8,7 @@ Turn any public HTTPS JSON API call into a cryptographically verifiable attestat
 
 - **`contracts/` (Foundry / Solidity 0.8.24):**
   - `AgentOracleRegistry.sol` verifies attestations against the official Primus `IPrimusZKTLS` verifier contract on BSC Testnet (`0x094CF04C4e59f30773FFeC1bb467f92B8D5904Ad`), computes a deterministic `proofHash`, prevents replay attacks, and stores immutable `OracleRecord` entries.
-  - Deployed on **BSC Testnet (Chain ID 97)**: `0x4CaEE2cEFe0653a9d0bB49576a4Ae56C5F79D0a6`
+  - Deployed on **BSC Testnet (Chain ID 97)**: `0x2891826a855f0eD29Cc9106AC4AB6d0FdAf3D7ba`
 - **`server/` (Express + TypeScript + `@primuslabs/zktls-core-sdk` + `viem`):**
   - Curated zero-API-key presets (OKX BTC/ETH/SOL spot prices, GitHub repo stars) plus custom public HTTPS JSON endpoints.
   - Strict SSRF guard (HTTPS-only, port 443 only, IP-literal rejection, DNS resolution check blocking loopback/RFC1918/CGNAT/link-local/metadata/IPv6-ULA), strict JSONPath validation, per-IP sliding-window rate limiting, Helmet security headers, and strict CORS allowlist.

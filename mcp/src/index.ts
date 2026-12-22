@@ -4,16 +4,39 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 
 const ORACLE_API_URL = (process.env.ORACLE_API_URL || "http://127.0.0.1:8788").replace(/\/+$/, "");
+// Upper bound so a hung oracle API cannot stall an MCP tool call forever.
+// Live zkTLS attestations can take a while, so the default is generous (2 minutes).
+const ORACLE_API_TIMEOUT_MS = (() => {
+  const n = Number(process.env.ORACLE_API_TIMEOUT_MS);
+  return Number.isFinite(n) && n > 0 ? n : 120_000;
+})();
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${ORACLE_API_URL}${path}`, {
+  let res: Response;
+  try {
+    res = await fetch(`${ORACLE_API_URL}${path}`, {
     ...init,
+    signal: init?.signal ?? AbortSignal.timeout(ORACLE_API_TIMEOUT_MS),
     headers: {
       "content-type": "application/json",
       ...(init?.headers || {}),
     },
-  });
-  const text = await res.text();
+    });
+  } catch (err) {
+    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+      throw new Error(`Oracle API request timed out after ${ORACLE_API_TIMEOUT_MS} ms`);
+    }
+    throw err;
+  }
+  let text: string;
+  try {
+    text = await res.text();
+  } catch (err) {
+    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+      throw new Error(`Oracle API request timed out after ${ORACLE_API_TIMEOUT_MS} ms`);
+    }
+    throw err;
+  }
   let json: unknown;
   try {
     json = JSON.parse(text);

@@ -31,6 +31,7 @@ contract AgentOracleRegistry {
     error EmptyFeedId();
     error FeedIdTooLong(uint256 length);
     error ExtractedValueTooLong(uint256 length);
+    error ExtractedValueNotAttested();
 
     event AttestationAnchored(
         bytes32 indexed proofHash,
@@ -75,6 +76,8 @@ contract AgentOracleRegistry {
 
         uint256 valLen = bytes(extractedValue).length;
         if (valLen > MAX_VALUE_LENGTH) revert ExtractedValueTooLong(valLen);
+        // The stored oracle value must be a complete JSON value inside the attestor-signed data.
+        if (!_isAttestedJsonValue(bytes(att.data), bytes(extractedValue))) revert ExtractedValueNotAttested();
 
         // Cryptographic verification via official Primus verifier (reverts if invalid).
         primusVerifier.verifyAttestation(att);
@@ -107,6 +110,62 @@ contract AgentOracleRegistry {
             att.timestamp,
             nowTs
         );
+    }
+
+    /// @dev True if `value` occurs in `data` as a complete JSON value: a quoted string that is not an
+    ///      object key (its closing quote is not followed by ':'), or an unquoted literal
+    ///      (number / true / false / null) delimited by JSON structural characters.
+    ///      The whole `data` string is also accepted (non-JSON payloads). Empty value is rejected.
+    function _isAttestedJsonValue(bytes memory data, bytes memory value) private pure returns (bool) {
+        uint256 n = value.length;
+        if (n == 0) return false;
+        if (keccak256(data) == keccak256(value)) return true;
+        uint256 h = data.length;
+        if (n > h) return false;
+        for (uint256 i = 0; i <= h - n; i++) {
+            bool matched = true;
+            for (uint256 j = 0; j < n; j++) {
+                if (data[i + j] != value[j]) {
+                    matched = false;
+                    break;
+                }
+            }
+            if (!matched) continue;
+
+            // Case 1: quoted JSON string value.
+            if (i > 0 && data[i - 1] == '"' && i + n < h && data[i + n] == '"') {
+                uint256 k = i + n + 1;
+                while (k < h && (data[k] == " " || data[k] == "\t" || data[k] == "\n" || data[k] == "\r")) k++;
+                if (k == h || data[k] != ":") return true;
+            }
+
+            // Case 2: unquoted literal delimited by JSON structure.
+            bool leftOk = i == 0 || _isJsonDelimiter(data[i - 1]);
+            bool rightOk = i + n == h || _isJsonDelimiter(data[i + n]);
+            if (leftOk && rightOk && _isJsonLiteral(value)) return true;
+        }
+        return false;
+    }
+
+    function _isJsonDelimiter(bytes1 c) private pure returns (bool) {
+        return c == ":" || c == "," || c == "[" || c == "]" || c == "{" || c == "}" || c == " " || c == "\t"
+            || c == "\n" || c == "\r";
+    }
+
+    function _isJsonLiteral(bytes memory v) private pure returns (bool) {
+        if (keccak256(v) == keccak256("true") || keccak256(v) == keccak256("false") || keccak256(v) == keccak256("null")) {
+            return true;
+        }
+        bool digitSeen = false;
+        for (uint256 i = 0; i < v.length; i++) {
+            bytes1 c = v[i];
+            if (c >= "0" && c <= "9") {
+                digitSeen = true;
+            } else if (!(c == "-" || c == "+" || c == "." || c == "e" || c == "E")) {
+                return false;
+            }
+        }
+        return digitSeen;
     }
 
     /// @notice Returns the stored OracleRecord for a given proofHash (anchoredAt == 0 if absent).

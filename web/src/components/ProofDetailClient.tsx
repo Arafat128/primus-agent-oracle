@@ -29,7 +29,23 @@ export function ProofDetailClient({ id }: { id: string }) {
       if (!active) return;
       if (hRes.status === "fulfilled") setHealth(hRes.value);
       if (rRes.status === "fulfilled") {
-        setReceipt(rRes.value.receipt);
+        const stored = rRes.value.receipt;
+        setReceipt(stored);
+        if (!stored.onchain.anchored) {
+          // Wallet-submitted anchors are not recorded by the API until it re-checks the registry.
+          // A calldata-mode anchor request makes the API reconcile with AgentOracleRegistry and never
+          // sends a relay transaction, so the shared receipt page reflects the real on-chain state.
+          anchorProof(stored.id, "calldata")
+            .then((sync) => {
+              if (!active) return;
+              if (sync.mode === "already_anchored" && sync.receipt?.onchain?.anchored) {
+                setReceipt(sync.receipt);
+              }
+            })
+            .catch(() => {
+              /* keep the stored status if the reconcile check fails */
+            });
+        }
       } else {
         setError(rRes.reason instanceof Error ? rRes.reason.message : "Proof receipt not found");
       }

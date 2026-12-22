@@ -147,6 +147,7 @@ export class EvmChainService implements ChainService {
   private readonly rpcUrl: string;
   private readonly relayerPrivateKey?: `0x${string}`;
   private readonly publicClient;
+  private relayerQueue: Promise<unknown> = Promise.resolve();
 
   constructor(opts: {
     chainId: number;
@@ -209,6 +210,16 @@ export class EvmChainService implements ChainService {
   }
 
   async anchorWithRelayer(
+    att: PrimusAttestation,
+    feedId: string,
+    extractedValue: string
+  ): Promise<{ txHash: `0x${string}`; blockNumber: number; submitter: `0x${string}`; explorerUrl: string }> {
+    const run = this.relayerQueue.then(() => this.sendAnchorTx(att, feedId, extractedValue));
+    this.relayerQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async sendAnchorTx(
     att: PrimusAttestation,
     feedId: string,
     extractedValue: string

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import pg from "pg";
@@ -18,6 +19,7 @@ export class JsonFileProofStore implements ProofStore {
   private readonly filePath: string;
   private items: ProofReceipt[] = [];
   private loaded = false;
+  private writeQueue: Promise<void> = Promise.resolve();
 
   constructor(filePath: string) {
     this.filePath = filePath;
@@ -42,10 +44,20 @@ export class JsonFileProofStore implements ProofStore {
   }
 
   private async persist(): Promise<void> {
-    await fs.mkdir(path.dirname(this.filePath), { recursive: true });
-    const tmpPath = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
-    await fs.writeFile(tmpPath, JSON.stringify(this.items, null, 2), "utf8");
-    await fs.rename(tmpPath, this.filePath);
+    const snapshot = JSON.stringify(this.items, null, 2);
+    const job = this.writeQueue.then(async () => {
+      await fs.mkdir(path.dirname(this.filePath), { recursive: true });
+      const tmpPath = `${this.filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+      try {
+        await fs.writeFile(tmpPath, snapshot, "utf8");
+        await fs.rename(tmpPath, this.filePath);
+      } catch (err) {
+        await fs.unlink(tmpPath).catch(() => undefined);
+        throw err;
+      }
+    });
+    this.writeQueue = job.catch(() => undefined);
+    await job;
   }
 
   async save(receipt: ProofReceipt): Promise<void> {
@@ -127,7 +139,7 @@ export class PostgresProofStore implements ProofStore {
     await this.pool.query(
       `INSERT INTO oracle_proofs (id, proof_hash, created_at, payload)
        VALUES ($1, $2, $3, $4::jsonb)
-       ON CONFLICT (proof_hash) DO UPDATE SET payload = EXCLUDED.payload`,
+       ON CONFLICT (proof_hash) DO UPDATE SET id = EXCLUDED.id, created_at = EXCLUDED.created_at, payload = EXCLUDED.payload`,
       [receipt.id, receipt.proofHash, receipt.createdAt, JSON.stringify(receipt)]
     );
   }
@@ -146,7 +158,7 @@ export class PostgresProofStore implements ProofStore {
 
   async list(limit = 30): Promise<ProofReceipt[]> {
     await this.init();
-    const capped = Math.max(1, Math.min(100, limit));
+    const capped = Math.max(1, Math.min(100, Math.floor(limit)));
     const res = await this.pool.query("SELECT payload FROM oracle_proofs ORDER BY created_at DESC LIMIT $1", [capped]);
     return res.rows.map((r) => r.payload as ProofReceipt);
   }

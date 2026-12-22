@@ -22,16 +22,16 @@ export function Header({ health }: { health: HealthResponse | null }) {
         </Link>
 
         <nav className="hidden items-center gap-6 text-xs font-medium text-zinc-400 md:flex">
-          <a href="#playground" className="transition hover:text-zinc-100">
+          <a href="/#playground" className="transition hover:text-zinc-100">
             Playground
           </a>
-          <a href="#verifier" className="transition hover:text-zinc-100">
+          <a href="/#verifier" className="transition hover:text-zinc-100">
             Verifier
           </a>
-          <a href="#feed" className="transition hover:text-zinc-100">
+          <a href="/#feed" className="transition hover:text-zinc-100">
             Proof Feed
           </a>
-          <a href="#mcp" className="flex items-center gap-1.5 transition hover:text-zinc-100">
+          <a href="/#mcp" className="flex items-center gap-1.5 transition hover:text-zinc-100">
             <Terminal className="h-3.5 w-3.5" />
             MCP Server
           </a>

@@ -58,7 +58,7 @@ const attestationSchema = z.object({
     .default([]),
   data: z.string(),
   attConditions: z.string().optional(),
-  timestamp: z.number().int().nonnegative(),
+  timestamp: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   additionParams: z.string().optional(),
   attestors: z
     .array(
@@ -115,6 +115,20 @@ export function createApp(deps: AppDependencies) {
     deps.attestRateLimitMax ?? 10,
     deps.attestRateLimitWindowMs ?? 10 * 60 * 1000
   );
+  const anchorLimiter = new SlidingWindowRateLimiter(
+    deps.attestRateLimitMax ?? 10,
+    deps.attestRateLimitWindowMs ?? 10 * 60 * 1000
+  );
+  const inFlightAnchors = new Map<
+    string,
+    Promise<{
+      mode: "relayed";
+      receipt: ProofReceipt;
+      txHash: `0x${string}`;
+      blockNumber: number;
+      explorerUrl: string;
+    }>
+  >();
 
   app.get("/health", async (_req, res) => {
     const proofsStored = await deps.store.count();
@@ -205,8 +219,13 @@ export function createApp(deps: AppDependencies) {
         return;
       }
       const message = err instanceof Error ? err.message : "Attestation failed";
-      const status = message.startsWith("Unknown preset") || message.startsWith("Invalid GitHub") || message.startsWith("Custom preset") ? 400 : 500;
-      res.status(status).json({ error: message });
+      const isClientError =
+        message.startsWith("Unknown preset") ||
+        message.startsWith("Invalid GitHub") ||
+        message.startsWith("Custom preset");
+      res.status(isClientError ? 400 : 500).json({
+        error: isClientError ? message : "Attestation failed",
+      });
     }
   });
 
@@ -230,8 +249,8 @@ export function createApp(deps: AppDependencies) {
       let chainError: string | undefined;
       try {
         onchainRecord = await deps.chain.getRecord(proofHash);
-      } catch (err: unknown) {
-        chainError = err instanceof Error ? err.message : "Failed to query on-chain registry";
+      } catch {
+        chainError = "Failed to query on-chain registry";
       }
 
       res.json({
@@ -249,9 +268,8 @@ export function createApp(deps: AppDependencies) {
           ...(chainError ? { error: chainError } : {}),
         },
       });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Verification failed";
-      res.status(500).json({ error: message });
+    } catch {
+      res.status(500).json({ error: "Verification failed" });
     }
   });
 
@@ -271,6 +289,20 @@ export function createApp(deps: AppDependencies) {
 
       const bodyParsed = anchorBodySchema.safeParse(req.body);
       const requestedMode = bodyParsed.success ? bodyParsed.data?.mode : undefined;
+      const willRelay = requestedMode !== "calldata" && deps.chain.relayerEnabled;
+
+      if (willRelay) {
+        const clientIp = req.ip || req.socket.remoteAddress || "unknown";
+        const rate = anchorLimiter.check(clientIp);
+        if (!rate.allowed) {
+          res.setHeader("Retry-After", String(rate.retryAfterSec));
+          res.status(429).json({
+            error: "Rate limit exceeded for relayed anchoring. Please wait or use wallet calldata mode.",
+            retryAfterSec: rate.retryAfterSec,
+          });
+          return;
+        }
+      }
 
       // Check on-chain first in case it was already anchored via wallet or earlier call
       const existingOnChain = await deps.chain.getRecord(receipt.proofHash).catch(() => null);
@@ -305,37 +337,46 @@ export function createApp(deps: AppDependencies) {
         return;
       }
 
-      const txResult = await deps.chain.anchorWithRelayer(
-        receipt.attestation,
-        receipt.feedId,
-        receipt.extractedValue
-      );
+      let pending = inFlightAnchors.get(receipt.id);
+      if (!pending) {
+        pending = (async () => {
+          const txResult = await deps.chain.anchorWithRelayer(
+            receipt.attestation,
+            receipt.feedId,
+            receipt.extractedValue
+          );
+          const updated = await deps.store.updateOnchain(receipt.id, {
+            anchored: true,
+            txHash: txResult.txHash,
+            blockNumber: txResult.blockNumber,
+            submitter: txResult.submitter,
+            anchoredAt: Math.floor(Date.now() / 1000),
+            explorerUrl: txResult.explorerUrl,
+          });
+          return {
+            mode: "relayed" as const,
+            receipt: updated ?? receipt,
+            txHash: txResult.txHash,
+            blockNumber: txResult.blockNumber,
+            explorerUrl: txResult.explorerUrl,
+          };
+        })().finally(() => {
+          inFlightAnchors.delete(receipt.id);
+        });
+        inFlightAnchors.set(receipt.id, pending);
+      }
 
-      const updated = await deps.store.updateOnchain(receipt.id, {
-        anchored: true,
-        txHash: txResult.txHash,
-        blockNumber: txResult.blockNumber,
-        submitter: txResult.submitter,
-        anchoredAt: Math.floor(Date.now() / 1000),
-        explorerUrl: txResult.explorerUrl,
-      });
-
-      res.json({
-        mode: "relayed",
-        receipt: updated ?? receipt,
-        txHash: txResult.txHash,
-        blockNumber: txResult.blockNumber,
-        explorerUrl: txResult.explorerUrl,
-      });
+      const relayPayload = await pending;
+      res.json(relayPayload);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "On-chain anchoring failed";
-      res.status(500).json({ error: message });
+      console.error("anchor failed:", err instanceof Error ? err.message : err);
+      res.status(500).json({ error: "On-chain anchoring failed" });
     }
   });
 
   app.get("/api/proofs", async (req, res) => {
     const rawLimit = Number(req.query.limit ?? 25);
-    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, rawLimit)) : 25;
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 25;
     const proofs = await deps.store.list(limit);
     res.json({ proofs });
   });
