@@ -23,6 +23,18 @@ export interface ServerConfig {
   attestRateLimitWindowMs: number;
 }
 
+/// Render terminates TLS at one reverse-proxy hop. Trust exactly that hop so
+/// `req.ip` is the connecting client and cannot be spoofed by extra X-Forwarded-For values.
+export function parseTrustProxy(
+  trustProxyEnv: string | undefined = process.env.TRUST_PROXY,
+  renderEnv: string | undefined = process.env.RENDER
+): boolean {
+  const raw = trustProxyEnv?.trim().toLowerCase();
+  if (raw === "1" || raw === "true") return true;
+  if (raw === "0" || raw === "false") return false;
+  return renderEnv === "true";
+}
+
 function parseCorsOrigins(raw: string | undefined): string[] {
   if (!raw || !raw.trim()) {
     return ["http://localhost:3000", "http://127.0.0.1:3000"];
@@ -43,7 +55,7 @@ export function loadConfig(): ServerConfig {
   return {
     port: Number(process.env.PORT ?? 8788),
     host: process.env.HOST?.trim() || "127.0.0.1",
-    trustProxy: process.env.TRUST_PROXY === "1" || process.env.TRUST_PROXY === "true",
+    trustProxy: parseTrustProxy(),
     corsOrigins: parseCorsOrigins(process.env.CORS_ORIGIN),
     chainId: Number(process.env.CHAIN_ID ?? 97),
     rpcUrl: process.env.RPC_URL?.trim() || "https://bsc-testnet-rpc.publicnode.com",

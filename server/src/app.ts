@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { z } from "zod";
+import { expectedPresetHost, resolveFeedId } from "./feeds.js";
 import { ORACLE_PRESETS, resolvePresetRequest } from "./presets.js";
 import {
   SecurityValidationError,
@@ -174,8 +175,20 @@ export function createApp(deps: AppDependencies) {
       const { presetId, url, jsonPath, owner, repo, userAddress } = parsed.data;
       const resolved = resolvePresetRequest(presetId, { url, jsonPath, owner, repo });
 
-      const isTrustedPresetHost = resolved.preset.id !== "custom-https-json";
-      const safeUrl = await validatePublicHttpsUrl(resolved.url, deps.dnsResolver, { trustedPresetHost: isTrustedPresetHost });
+      const safeUrl = await validatePublicHttpsUrl(resolved.url, deps.dnsResolver);
+      const pinnedHost = expectedPresetHost(resolved.preset.id);
+      if (pinnedHost) {
+        const hostname = new URL(safeUrl).hostname.toLowerCase().replace(/\.+$/, "");
+        if (hostname !== pinnedHost) {
+          throw new SecurityValidationError(`Preset ${resolved.preset.id} is pinned to host ${pinnedHost}`);
+        }
+      }
+      const boundFeedId = resolveFeedId(safeUrl);
+      if (boundFeedId !== resolved.preset.id) {
+        throw new SecurityValidationError(
+          `Preset ${resolved.preset.id} does not match the attested URL feed ${boundFeedId}`
+        );
+      }
       const safeJsonPath = validateJsonPath(resolved.jsonPath);
 
       const { attestation, verified, extractedValue } = await deps.primus.attest({
@@ -196,7 +209,7 @@ export function createApp(deps: AppDependencies) {
       const receipt: ProofReceipt = {
         id: crypto.randomBytes(6).toString("hex"),
         proofHash,
-        feedId: resolved.preset.id,
+        feedId: boundFeedId,
         feedName: resolved.preset.name,
         sourceUrl: safeUrl,
         jsonPath: safeJsonPath,
@@ -243,7 +256,10 @@ export function createApp(deps: AppDependencies) {
       const attestation = parsed.data.attestation as PrimusAttestation;
       const verifiedOffchain = deps.primus.verifyOffchain(attestation);
       const proofHash = computeProofHash(attestation);
-      const extractedValue = extractValueFromAttestation(attestation);
+      const extractedValue = extractValueFromAttestation(
+        attestation,
+        attestation.reponseResolve?.[0]?.keyName
+      );
 
       let onchainRecord = null;
       let chainError: string | undefined;
@@ -322,9 +338,17 @@ export function createApp(deps: AppDependencies) {
         return;
       }
 
+      const boundFeedId = resolveFeedId(receipt.attestation.request.url);
+      if (boundFeedId !== receipt.feedId) {
+        res.status(409).json({
+          error: "Stored feedId does not match the attested URL and cannot be anchored",
+        });
+        return;
+      }
+
       const calldata = deps.chain.encodeAnchorCalldata(
         receipt.attestation,
-        receipt.feedId,
+        boundFeedId,
         receipt.extractedValue
       );
 
@@ -342,7 +366,7 @@ export function createApp(deps: AppDependencies) {
         pending = (async () => {
           const txResult = await deps.chain.anchorWithRelayer(
             receipt.attestation,
-            receipt.feedId,
+            boundFeedId,
             receipt.extractedValue
           );
           const updated = await deps.store.updateOnchain(receipt.id, {

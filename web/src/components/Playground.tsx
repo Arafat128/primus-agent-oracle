@@ -239,7 +239,7 @@ export function Playground({
           {/* Left: Request Builder */}
           <form
             onSubmit={handleAttest}
-            className="flex flex-col justify-between rounded-xl border border-zinc-800 bg-zinc-950/80 p-5 sm:p-6 lg:col-span-5"
+            className="flex min-w-0 flex-col justify-between rounded-xl border border-zinc-800 bg-zinc-950/80 p-5 sm:p-6 lg:col-span-5"
           >
             <div className="space-y-5">
               <div>
@@ -279,7 +279,7 @@ export function Playground({
                 <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3.5 text-xs text-zinc-400">
                   <p>{activePreset.description}</p>
                   {activePreset.urlTemplate && activePreset.id !== "custom-https-json" && (
-                    <div className="mt-2.5 space-y-1 font-mono text-[11px] text-zinc-300">
+                    <div className="mt-2.5 min-w-0 space-y-1 font-mono text-[11px] text-zinc-300">
                       <div className="truncate">
                         <span className="text-zinc-500">GET </span>
                         {activePreset.urlTemplate}
@@ -415,7 +415,7 @@ export function Playground({
           </form>
 
           {/* Right: Proof Output */}
-          <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-5 sm:p-6 lg:col-span-7">
+          <div className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-950/80 p-5 sm:p-6 lg:col-span-7">
             {!receipt ? (
               <div className="flex h-full min-h-[340px] flex-col items-center justify-center text-center">
                 <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full border border-zinc-800 bg-zinc-900 text-zinc-500">
@@ -424,7 +424,8 @@ export function Playground({
                 <p className="text-sm font-medium text-zinc-300">No proof generated yet</p>
                 <p className="mt-1 max-w-sm text-xs leading-relaxed text-zinc-500">
                   Pick a live market or GitHub preset on the left and run an MPC-TLS attestation.
-                  Your cryptographic receipt and on-chain anchoring controls will appear here.
+                  The feed label is bound to the attested source URL. Your cryptographic receipt
+                  and on-chain anchoring controls will appear here.
                 </p>
               </div>
             ) : (
@@ -448,7 +449,7 @@ export function Playground({
                 </div>
 
                 {/* Metadata rows */}
-                <div className="grid gap-3 rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-4 font-mono text-xs sm:grid-cols-2">
+                <div className="grid min-w-0 gap-3 rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-4 font-mono text-xs sm:grid-cols-2">
                   <div>
                     <span className="text-[10px] uppercase text-zinc-500">Proof Hash</span>
                     <div className="mt-0.5 flex items-center gap-1.5 text-zinc-200">
@@ -475,9 +476,17 @@ export function Playground({
                     <span className="text-[10px] uppercase text-zinc-500">Attested At</span>
                     <div className="mt-0.5 text-zinc-200">{formatTimestamp(receipt.attestedAt)}</div>
                   </div>
+                  <div>
+                    <span className="text-[10px] uppercase text-zinc-500">Feed ID</span>
+                    <div className="mt-0.5 text-zinc-200">{receipt.feedId}</div>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase text-zinc-500">Extracted Key</span>
+                    <div className="mt-0.5 text-emerald-300">{receipt.extractedKey}</div>
+                  </div>
                   <div className="sm:col-span-2">
                     <span className="text-[10px] uppercase text-zinc-500">Source URL</span>
-                    <div className="mt-0.5 truncate text-zinc-300">{receipt.sourceUrl}</div>
+                    <div className="mt-0.5 break-all text-zinc-300">{receipt.sourceUrl}</div>
                   </div>
                 </div>
 

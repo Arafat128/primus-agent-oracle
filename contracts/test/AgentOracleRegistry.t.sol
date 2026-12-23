@@ -148,7 +148,7 @@ contract AgentOracleRegistryTest is Test {
     }
 
     function testFeedIdAndValueBounds() public {
-        Attestation memory att = _makeAttestation(alice, "https://example.com/api", '{"v":"1"}', 100);
+        Attestation memory att = _makeAttestation(alice, "https://example.com/api", '{"price":"1"}', 100);
 
         vm.expectRevert(AgentOracleRegistry.EmptyFeedId.selector);
         registry.anchorAttestation(att, "", "1");
@@ -172,7 +172,7 @@ contract AgentOracleRegistryTest is Test {
             Attestation memory att = _makeAttestation(
                 alice,
                 "https://api.example.com/v1",
-                string(abi.encodePacked('{"n":"', vm.toString(i), '"}')),
+                string(abi.encodePacked('{"price":"', vm.toString(i), '"}')),
                 1000 + i
             );
             registry.anchorAttestation(att, "custom-https-json", vm.toString(i));
@@ -191,8 +191,8 @@ contract AgentOracleRegistryTest is Test {
 
     function testFuzzAnchorDistinctTimestamps(uint64 ts1, uint64 ts2, address recipient) public {
         vm.assume(ts1 != ts2);
-        Attestation memory att1 = _makeAttestation(recipient, "https://api.github.com/repos/a/b", '{"stars":"42"}', ts1);
-        Attestation memory att2 = _makeAttestation(recipient, "https://api.github.com/repos/a/b", '{"stars":"42"}', ts2);
+        Attestation memory att1 = _makeAttestation(recipient, "https://api.github.com/repos/a/b", '{"price":"42"}', ts1);
+        Attestation memory att2 = _makeAttestation(recipient, "https://api.github.com/repos/a/b", '{"price":"42"}', ts2);
 
         bytes32 h1 = registry.anchorAttestation(att1, "github-repo-stars", "42");
         bytes32 h2 = registry.anchorAttestation(att2, "github-repo-stars", "42");

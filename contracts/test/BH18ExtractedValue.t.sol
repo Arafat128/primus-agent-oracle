@@ -125,6 +125,7 @@ contract BH18ExtractedValueTest is Test {
         // Whatever ends up anchored must not claim a value the attestor never signed.
         if (rec.anchoredAt != 0) {
             assertEq(rec.extractedValue, "97500.5", "anchored oracle value was forged");
+            assertEq(rec.feedId, "okx-btc-spot", "anchored oracle feedId was forged");
         }
     }
 }
