@@ -122,6 +122,14 @@ export function ProofDetailClient({ id }: { id: string }) {
                 <dd className="mt-1 break-all text-zinc-300">{receipt.sourceUrl}</dd>
               </div>
               <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3.5">
+                <dt className="text-[10px] uppercase text-zinc-500">Feed ID</dt>
+                <dd className="mt-1 text-zinc-200">{receipt.feedId}</dd>
+              </div>
+              <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3.5">
+                <dt className="text-[10px] uppercase text-zinc-500">Extracted Key</dt>
+                <dd className="mt-1 text-emerald-300">{receipt.extractedKey}</dd>
+              </div>
+              <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3.5">
                 <dt className="text-[10px] uppercase text-zinc-500">JSONPath</dt>
                 <dd className="mt-1 text-emerald-300">{receipt.jsonPath}</dd>
               </div>

@@ -1,5 +1,6 @@
 import { PrimusCoreTLS } from "@primuslabs/zktls-core-sdk";
 import { encodeAbiParameters, keccak256, getAddress } from "viem";
+import { resolveFeedId } from "./feeds.js";
 import type { PrimusAttestation } from "./types.js";
 
 export interface PrimusAttestParams {
@@ -34,6 +35,7 @@ export function normalizeBodyString(body: string | Record<string, unknown> | und
 
 export function computeProofHash(att: PrimusAttestation): `0x${string}` {
   const recipient = getAddress(att.recipient || "0x0000000000000000000000000000000000000000");
+  const feedId = resolveFeedId(att.request.url ?? "");
   const encoded = encodeAbiParameters(
     [
       { type: "address" },
@@ -43,6 +45,7 @@ export function computeProofHash(att: PrimusAttestation): `0x${string}` {
       { type: "string" },
       { type: "string" },
       { type: "uint64" },
+      { type: "string" },
     ],
     [
       recipient,
@@ -52,25 +55,41 @@ export function computeProofHash(att: PrimusAttestation): `0x${string}` {
       normalizeBodyString(att.request.body),
       att.data ?? "",
       BigInt(att.timestamp ?? 0),
+      feedId,
     ]
   );
   return keccak256(encoded);
 }
 
 export function extractValueFromAttestation(att: PrimusAttestation, preferredKey?: string): string {
+  const keyName = preferredKey || att.reponseResolve?.[0]?.keyName;
   try {
     const parsed = JSON.parse(att.data || "{}");
-    if (parsed && typeof parsed === "object") {
-      if (preferredKey && parsed[preferredKey] !== undefined) {
-        return String(parsed[preferredKey]);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      if (keyName) {
+        if (!Object.prototype.hasOwnProperty.call(parsed, keyName) || parsed[keyName] === undefined) {
+          throw new Error(`Attested data is missing requested field "${keyName}"`);
+        }
+        const value = parsed[keyName];
+        if (value !== null && typeof value === "object") {
+          throw new Error(`Attested field "${keyName}" is not a scalar JSON value`);
+        }
+        return String(value);
       }
       const firstKey = Object.keys(parsed)[0];
       if (firstKey !== undefined) {
         return String(parsed[firstKey]);
       }
     }
+    if (keyName) {
+      throw new Error(`Attested data is missing requested field "${keyName}"`);
+    }
     return String(parsed);
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith("Attested ")) throw err;
+    if (keyName) {
+      throw new Error(`Attested data is missing requested field "${keyName}"`);
+    }
     return String(att.data ?? "").slice(0, 512);
   }
 }

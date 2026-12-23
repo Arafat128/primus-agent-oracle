@@ -15,7 +15,7 @@ services:
       - key: HOST
         value: 0.0.0.0
       - key: TRUST_PROXY
-        value: "1"
+        value: "1" # Trust exactly one Render proxy hop so req.ip is the client address.
       - key: CHAIN_ID
         value: "97"
       - key: RPC_URL

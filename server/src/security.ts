@@ -162,10 +162,21 @@ const defaultResolver: DnsResolver = async (hostname: string) => {
   return dns.lookup(hostname, { all: true, verbatim: true });
 };
 
+/**
+ * Pre-flight SSRF guard for user-supplied and preset URLs.
+ *
+ * This check resolves DNS once and rejects hostnames that currently map to private
+ * or reserved addresses. The later zkTLS fetch is performed by Primus proxyTLS,
+ * which re-resolves the hostname independently. A DNS-rebinding attacker can
+ * therefore return a public IP at check time and a private IP at fetch time.
+ * Treat this as a best-effort filter, not an SSRF-proof guarantee.
+ *
+ * Preset hosts are pinned by hostname in the attest path, and they still go
+ * through the same private/reserved IP check as custom URLs.
+ */
 export async function validatePublicHttpsUrl(
   rawUrl: string,
-  resolver: DnsResolver = defaultResolver,
-  opts?: { trustedPresetHost?: boolean }
+  resolver: DnsResolver = defaultResolver
 ): Promise<string> {
   if (!rawUrl || typeof rawUrl !== "string") {
     throw new SecurityValidationError("URL is required");
@@ -220,11 +231,9 @@ export async function validatePublicHttpsUrl(
     throw new SecurityValidationError("Target hostname did not resolve to any IP address");
   }
 
-  if (!opts?.trustedPresetHost) {
-    for (const entry of addresses) {
-      if (isPrivateOrReservedIp(entry.address)) {
-        throw new SecurityValidationError("Target hostname resolves to a private or reserved IP range");
-      }
+  for (const entry of addresses) {
+    if (isPrivateOrReservedIp(entry.address)) {
+      throw new SecurityValidationError("Target hostname resolves to a private or reserved IP range");
     }
   }
 
